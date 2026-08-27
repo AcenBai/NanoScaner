@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -184,13 +186,46 @@ def get_latest_report_summary(run_id: str | None = None) -> dict[str, Any]:
     return {"run_id": target, "report_dir": str(report_dir), "summary": summary, "metrics": metrics_data}
 
 
+def _iter_report_files_to_pack(report_dir: Path, bundle_path: Path) -> list[Path]:
+    """Snapshot files to pack before creating the zip.
+
+    The output archive must never be written from inside the directory being
+    scanned, and existing .zip files must be skipped. Otherwise ZipFile.write()
+    can add the growing archive to itself (copyfileobj reads until EOF while
+    the same file is being appended) and fill the disk.
+    """
+    bundle_resolved = bundle_path.resolve()
+    files: list[Path] = []
+    for path in sorted(report_dir.iterdir()):
+        if not path.is_file():
+            continue
+        if path.suffix.lower() == ".zip":
+            continue
+        if path.resolve() == bundle_resolved:
+            continue
+        files.append(path)
+    return files
+
+
 def export_report_bundle(run_id: str) -> Path:
     report_dir = REPORTS_DIR / run_id
-    if not report_dir.exists():
+    if not report_dir.exists() or not report_dir.is_dir():
         raise ValueError(f"report directory not found for run_id {run_id}.")
+
     bundle_path = report_dir / f"{run_id}_report_bundle.zip"
-    with zipfile.ZipFile(bundle_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for file_path in report_dir.glob("*"):
-            if file_path.is_file():
+    files_to_pack = _iter_report_files_to_pack(report_dir, bundle_path)
+
+    # Write to a temp file in the parent directory so the archive is never
+    # visible to the folder being packed while it is still open.
+    fd, tmp_name = tempfile.mkstemp(suffix=".zip", prefix=f".{run_id}_", dir=str(report_dir.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for file_path in files_to_pack:
                 zf.write(file_path, arcname=file_path.name)
+        os.replace(tmp_path, bundle_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return bundle_path

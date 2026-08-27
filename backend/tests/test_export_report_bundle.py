@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from unittest.mock import patch
 
+from backend.app.core.pathsafety import resolve_under, validate_token
 from backend.app.core.report_generator import export_report_bundle
 
 
@@ -60,6 +61,33 @@ class ExportReportBundleTests(unittest.TestCase):
                 if path.is_file() and path.suffix.lower() != ".zip"
             )
             self.assertLess(first.stat().st_size, payload_bytes + 64 * 1024)
+
+    def test_export_rejects_path_escape_run_ids(self) -> None:
+        with TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            with patch("backend.app.core.report_generator.REPORTS_DIR", reports_dir):
+                for bad in ("/tmp", "..", "../reports", "a/b", "foo/../bar"):
+                    with self.subTest(run_id=bad):
+                        with self.assertRaises(ValueError):
+                            export_report_bundle(bad)
+
+
+class PathSafetyTests(unittest.TestCase):
+    def test_validate_token_rejects_escapes(self) -> None:
+        for bad in ("/tmp", "..", "a/b", r"x\y", "", "  "):
+            with self.subTest(value=bad):
+                with self.assertRaises(ValueError):
+                    validate_token(bad, field="run_id")
+
+    def test_resolve_under_blocks_parent_and_absolute_escape(self) -> None:
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            with self.assertRaises(ValueError):
+                resolve_under(base, "..", "passwd")
+            with self.assertRaises(ValueError):
+                resolve_under(base, "/etc/passwd")
+            inside = resolve_under(base, "ok.csv")
+            self.assertEqual(inside.parent, base.resolve())
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from .pathsafety import resolve_child_dir, validate_token
+
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
 REPORTS_DIR = STORAGE_DIR / "reports"
 
@@ -164,13 +166,13 @@ def generate_report_artifacts(metrics_payload: dict[str, Any], output_dir: Path)
 
 
 def get_latest_report_summary(run_id: str | None = None) -> dict[str, Any]:
-    target = run_id
+    target = run_id.strip() if run_id else ""
     if not target:
         report_dirs = sorted([p for p in REPORTS_DIR.glob("*") if p.is_dir()])
         if not report_dirs:
             raise ValueError("no report available.")
         target = report_dirs[-1].name
-    report_dir = REPORTS_DIR / target
+    report_dir = resolve_child_dir(REPORTS_DIR, target, field="run_id")
     summary_file = report_dir / "report_summary.json"
     metrics_file = report_dir / "metrics.json"
     if not summary_file.exists():
@@ -208,10 +210,8 @@ def _iter_report_files_to_pack(report_dir: Path, bundle_path: Path) -> list[Path
 
 
 def export_report_bundle(run_id: str) -> Path:
-    report_dir = REPORTS_DIR / run_id
-    if not report_dir.exists() or not report_dir.is_dir():
-        raise ValueError(f"report directory not found for run_id {run_id}.")
-
+    run_id = validate_token(run_id, field="run_id")
+    report_dir = resolve_child_dir(REPORTS_DIR, run_id, field="run_id")
     bundle_path = report_dir / f"{run_id}_report_bundle.zip"
     files_to_pack = _iter_report_files_to_pack(report_dir, bundle_path)
 

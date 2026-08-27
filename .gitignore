@@ -19,6 +19,9 @@ backend/app/storage/metadata/signal_files.csv
 # Local notebooks / data analysis drafts
 房水分辨率基线处理.ipynb
 
+# Local training artifacts
+catboost_info/
+
 # Local env files
 .env
 .venv/

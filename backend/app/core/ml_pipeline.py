@@ -14,6 +14,7 @@ from sklearn.metrics import accuracy_score, classification_report, confusion_mat
 from sklearn.model_selection import GroupKFold
 
 from .feature_extraction import DEFAULT_FEATURE_LIBRARY, build_inference_feature_row_from_signal
+from .pathsafety import validate_token
 from .report_generator import generate_report_artifacts
 
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
@@ -31,6 +32,7 @@ DEFAULT_MODEL_PARAMS = {
     "random_seed": DEFAULT_SEED,
     "loss_function": "Logloss",
     "verbose": 0,
+    "allow_writing_files": False,
 }
 NON_FEATURE_COLUMNS = {
     "label",
@@ -345,6 +347,7 @@ def train_binary_model(config: dict[str, Any] | None = None) -> dict[str, Any]:
             "random_seed": int(request_cfg.get("random_seed", cfg["random_seed"])),
             "verbose": 0,
             "loss_function": "Logloss",
+            "allow_writing_files": False,
         }
     )
     n_splits = int(request_cfg.get("n_splits", DEFAULT_FOLDS))
@@ -474,6 +477,7 @@ def list_trained_models() -> list[dict[str, Any]]:
 
 
 def get_model_meta(run_id: str) -> dict[str, Any]:
+    run_id = validate_token(run_id, field="run_id")
     meta_path = MODELS_DIR / f"{run_id}_meta.json"
     if not meta_path.exists():
         raise ValueError(f"model run_id {run_id} does not exist.")

@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 import { Alert, Card, Col, Descriptions, Row, Select, Space, Typography } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
+import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ModelEvaluation() {
   const [models, setModels] = useState([]);
-  const [runId, setRunId] = useState("");
-  const [evaluation, setEvaluation] = useState(null);
+  const [runId, setRunId] = usePersistedState("ml.eval.runId", "");
+  const [evaluation, setEvaluation, evaluationRestored] = usePersistedState("ml.eval.result", null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [loadingEval, setLoadingEval] = useState(false);
+  const busy = useBusyProgress(loadingEval, "正在加载评估结果与图表");
 
   const loadModels = async () => {
     try {
@@ -29,8 +35,10 @@ function ModelEvaluation() {
 
   useEffect(() => {
     if (!runId) return;
+    if (evaluation?.run_id === runId) return;
     const loadEvaluation = async () => {
       setErrorMsg("");
+      setLoadingEval(true);
       try {
         const response = await request.get("/api/ml/evaluation", {
           params: { run_id: runId }
@@ -40,6 +48,8 @@ function ModelEvaluation() {
         const backendMessage =
           error?.response?.data?.detail || error?.message || "读取评估结果失败";
         setErrorMsg(backendMessage);
+      } finally {
+        setLoadingEval(false);
       }
     };
     loadEvaluation();
@@ -63,7 +73,14 @@ function ModelEvaluation() {
               label: `${item.run_id} (${item.created_at || "unknown"})`
             }))}
           />
+          <RestoredHint visible={evaluationRestored && Boolean(evaluation)} />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loadingEval}
+            percent={busy.percent}
+            message={busy.message}
+            title="评估加载进度"
+          />
         </Space>
       </Card>
 

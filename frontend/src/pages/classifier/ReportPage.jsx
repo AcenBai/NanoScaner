@@ -1,13 +1,22 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Select, Space, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
+import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ReportPage() {
   const [models, setModels] = useState([]);
-  const [runId, setRunId] = useState("");
-  const [reportData, setReportData] = useState(null);
+  const [runId, setRunId] = usePersistedState("ml.report.runId", "");
+  const [reportData, setReportData, reportRestored] = usePersistedState("ml.report.result", null);
   const [errorMsg, setErrorMsg] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const busy = useBusyProgress(
+    loadingReport || exporting,
+    exporting ? "正在打包报告 ZIP" : "正在加载报告摘要"
+  );
 
   const loadModels = async () => {
     try {
@@ -30,7 +39,9 @@ function ReportPage() {
 
   useEffect(() => {
     if (!runId) return;
+    if (reportData?.run_id === runId) return;
     const loadReport = async () => {
+      setLoadingReport(true);
       try {
         const response = await request.get("/api/report/latest", { params: { run_id: runId } });
         setReportData(response.data);
@@ -38,6 +49,8 @@ function ReportPage() {
         const backendMessage =
           error?.response?.data?.detail || error?.message || "读取报告失败";
         setErrorMsg(backendMessage);
+      } finally {
+        setLoadingReport(false);
       }
     };
     loadReport();
@@ -89,7 +102,14 @@ function ReportPage() {
           <Button type="primary" onClick={exportBundle} loading={exporting}>
             导出报告 ZIP
           </Button>
+          <RestoredHint visible={reportRestored && Boolean(reportData)} />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loadingReport || exporting}
+            percent={busy.percent}
+            message={busy.message}
+            title="报告进度"
+          />
         </Space>
       </Card>
 

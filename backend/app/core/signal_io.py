@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import UploadFile
+import numpy as np
 
 ALLOWED_PRESSURE_TYPES = {"positive": "正压", "negative": "负压"}
 METADATA_FIELDS = [
@@ -89,7 +89,7 @@ def _parse_abf(file_bytes: bytes) -> list[float]:
             block = reader.read_block()
             segment = block.segments[0]
             signal = segment.analogsignals[0]
-            values = [float(v) for v in signal.magnitude.reshape(-1).tolist()]
+            values = np.asarray(signal.magnitude, dtype=np.float64).reshape(-1)
         except Exception as exc:
             raise ValueError("Unable to parse ABF file.") from exc
     return values
@@ -156,7 +156,7 @@ def read_signal_metadata(signal_uid: str) -> dict[str, str]:
     raise ValueError(f"signal_uid {signal_uid} does not exist.")
 
 
-def load_raw_signal_values(signal_uid: str) -> tuple[list[float], dict[str, str]]:
+def load_raw_signal_values(signal_uid: str) -> tuple[np.ndarray, dict[str, str]]:
     metadata = read_signal_metadata(signal_uid)
     saved_filename = metadata.get("saved_filename", "")
     if not saved_filename:
@@ -180,17 +180,23 @@ def load_raw_signal_values(signal_uid: str) -> tuple[list[float], dict[str, str]
                 raise ValueError("Unable to decode file content with utf-8 or gb18030.") from exc
         values = _parse_first_column(file_text, file_ext)
 
-    if not values:
+    values_arr = np.asarray(values, dtype=np.float64).reshape(-1)
+    if values_arr.size == 0:
         raise ValueError(f"No valid numeric points found in signal_uid {signal_uid}.")
-    return values, metadata
+    return values_arr, metadata
 
 
-async def save_uploaded_signal(
+def save_uploaded_signal_bytes(
     sample_name: str,
     sample_index: str,
     pressure_type: str,
-    upload_file: UploadFile,
+    original_filename: str,
+    file_bytes: bytes,
+    job_id: str | None = None,
 ) -> dict[str, Any]:
+    from .progress import finish_job, start_job, update_job
+
+    job_id = start_job(job_id, "开始保存上传文件")
     normalized_name = sanitize_field(sample_name)
     normalized_index = sanitize_field(sample_index)
 
@@ -200,17 +206,16 @@ async def save_uploaded_signal(
         raise ValueError("sample_index is required.")
     if pressure_type not in ALLOWED_PRESSURE_TYPES:
         raise ValueError("pressure_type must be one of: positive, negative.")
-    if upload_file is None or not upload_file.filename:
+    if not original_filename:
         raise ValueError("file is required.")
 
-    file_ext = Path(upload_file.filename).suffix.lower()
+    file_ext = Path(original_filename).suffix.lower()
     if file_ext not in {".csv", ".txt", ".abf"}:
         raise ValueError("Only CSV, TXT, or ABF files are supported.")
-
-    file_bytes = await upload_file.read()
     if not file_bytes:
         raise ValueError("Uploaded file is empty.")
 
+    update_job(job_id, 20, "解析信号文件")
     if file_ext == ".abf":
         values = _parse_abf(file_bytes)
     else:
@@ -222,7 +227,9 @@ async def save_uploaded_signal(
             except UnicodeDecodeError as exc:
                 raise ValueError("Unable to decode file content with utf-8 or gb18030.") from exc
         values = _parse_first_column(file_text, file_ext)
-    if not values:
+
+    values_arr = np.asarray(values, dtype=np.float64).reshape(-1)
+    if values_arr.size == 0:
         raise ValueError("No valid numeric points found in the first column.")
 
     sample_uid = f"{normalized_name}_{normalized_index}"
@@ -236,6 +243,7 @@ async def save_uploaded_signal(
             "or delete the existing file first."
         )
 
+    update_job(job_id, 70, "写入原始文件")
     saved_filename = f"{signal_uid}{file_ext}"
     save_path = RAW_DIR / saved_filename
     with save_path.open("wb") as f:
@@ -252,12 +260,13 @@ async def save_uploaded_signal(
         "sample_index": normalized_index,
         "pressure_type": pressure_type,
         "pressure_label": pressure_label,
-        "original_filename": upload_file.filename,
+        "original_filename": original_filename,
         "saved_filename": saved_filename,
         "saved_path": saved_path,
-        "num_points": len(values),
+        "num_points": int(values_arr.size),
         "upload_time": upload_time,
         "status": "success",
     }
     _append_metadata_row(result)
+    finish_job(job_id, "上传完成")
     return result

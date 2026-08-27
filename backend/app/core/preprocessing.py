@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import csv
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import pywt
@@ -64,14 +63,22 @@ def preprocess_signal(
     sg_window: int = 31,
     sg_order: int = 5,
     clamp_negative: bool = True,
+    on_progress: Callable[[int, str], None] | None = None,
 ) -> dict[str, Any]:
+    def _progress(percent: int, message: str) -> None:
+        if on_progress:
+            on_progress(percent, message)
+
+    _progress(8, "正在转换信号数组")
     signal = np.asarray(raw_signal, dtype=np.float64).reshape(-1)
     if signal.size == 0:
         raise ValueError("raw signal is empty.")
 
+    _progress(25, "小波基线校正")
     baseline, _ = wavelet_baseline(signal, wavelet=wavelet, level=level)
     corrected = signal - baseline
 
+    _progress(55, "Savitzky-Golay 滤波")
     window, order = _resolve_savgol_params(len(corrected), sg_window, sg_order)
     if window and order:
         corrected_sg = savgol_filter(corrected, window, order)
@@ -79,18 +86,20 @@ def preprocess_signal(
         corrected_sg = corrected.copy()
     corrected_sg_normalized = signal_normalize_whole(corrected_sg)
 
+    _progress(80, "归一化")
     processed = corrected.copy()
     if clamp_negative:
         processed = np.where(processed < 0, 0.0, processed)
     processed = robust_normalize(processed)
+    _progress(92, "预处理计算完成")
 
     return {
-        "raw": signal.tolist(),
-        "baseline": baseline.tolist(),
-        "corrected": corrected.tolist(),
-        "corrected_sg": corrected_sg.tolist(),
-        "corrected_sg_normalized": corrected_sg_normalized.tolist(),
-        "processed": processed.tolist(),
+        "raw": signal,
+        "baseline": baseline,
+        "corrected": corrected,
+        "corrected_sg": corrected_sg,
+        "corrected_sg_normalized": corrected_sg_normalized,
+        "processed": processed,
         "config": {
             "wavelet": wavelet,
             "level": level,
@@ -101,21 +110,26 @@ def preprocess_signal(
     }
 
 
-def sample_signal_points(values: list[float], max_points: int = 400) -> list[float]:
-    if len(values) <= max_points:
-        return values
-    indices = np.linspace(0, len(values) - 1, max_points, dtype=int)
-    return np.asarray(values)[indices].tolist()
+def sample_signal_points(values: list[float] | np.ndarray, max_points: int = 400) -> list[float]:
+    arr = np.asarray(values, dtype=np.float64).reshape(-1)
+    if arr.size == 0:
+        return []
+    if arr.size <= max_points:
+        return arr.tolist()
+    indices = np.linspace(0, arr.size - 1, max_points, dtype=int)
+    return arr[indices].tolist()
 
 
-def save_processed_signal(signal_uid: str, processed_values: list[float]) -> str:
+def save_processed_signal(signal_uid: str, processed_values: list[float] | np.ndarray) -> str:
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     output_file = PROCESSED_DIR / f"{signal_uid}_processed.csv"
-
-    with output_file.open("w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.writer(csv_file)
-        writer.writerow(["processed_signal"])
-        for value in processed_values:
-            writer.writerow([value])
-
+    arr = np.asarray(processed_values, dtype=np.float64).reshape(-1)
+    np.savetxt(
+        output_file,
+        arr,
+        delimiter=",",
+        header="processed_signal",
+        comments="",
+        fmt="%.8g",
+    )
     return str(output_file)

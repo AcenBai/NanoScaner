@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Space, Typography } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
+import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function UploadDataset() {
   const [loading, setLoading] = useState(false);
-  const [summary, setSummary] = useState(null);
+  const [summary, setSummary, summaryRestored] = usePersistedState("ml.dataset.summary", null);
   const [errorMsg, setErrorMsg] = useState("");
+  const busy = useBusyProgress(loading, "正在读取默认特征库");
 
   const loadSummary = async () => {
     setLoading(true);
@@ -23,7 +28,9 @@ function UploadDataset() {
   };
 
   useEffect(() => {
-    loadSummary();
+    if (!summaryRestored) {
+      loadSummary();
+    }
   }, []);
 
   return (
@@ -33,10 +40,17 @@ function UploadDataset() {
           <Typography.Paragraph>
             机器学习训练阶段默认使用内置特征库，不需要手动上传数据集。
           </Typography.Paragraph>
+          <RestoredHint visible={summaryRestored && Boolean(summary)} />
           <Button onClick={loadSummary} loading={loading}>
             刷新默认特征库统计
           </Button>
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loading}
+            percent={busy.percent}
+            message={busy.message}
+            title="数据集加载进度"
+          />
         </Space>
       </Card>
 

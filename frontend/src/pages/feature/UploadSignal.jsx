@@ -39,9 +39,7 @@ function UploadSignal() {
     setResult(null);
 
     try {
-      const response = await request.post("/api/signal/upload", formData, {
-        headers: { "Content-Type": "multipart/form-data" }
-      });
+      const response = await request.post("/api/signal/upload", formData);
       setResult(response.data);
       message.success("上传成功");
     } catch (error) {

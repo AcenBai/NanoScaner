@@ -2,15 +2,20 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Descriptions, Input, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ExtractFeatures() {
   const [signals, setSignals] = useState([]);
   const [loadingSignals, setLoadingSignals] = useState(false);
   const [extracting, setExtracting] = useState(false);
-  const [selectedSignalUid, setSelectedSignalUid] = useState("");
-  const [label, setLabel] = useState("");
-  const [result, setResult] = useState(null);
+  const [selectedSignalUid, setSelectedSignalUid] = usePersistedState(
+    "feature.extract.selectedSignalUid",
+    ""
+  );
+  const [label, setLabel] = usePersistedState("feature.extract.label", "");
+  const [result, setResult, resultRestored] = usePersistedState("feature.extract.result", null);
   const [errorMsg, setErrorMsg] = useState("");
   const [jobId, setJobId] = useState("");
   const progress = useJobProgress(jobId, extracting);
@@ -52,7 +57,6 @@ function ExtractFeatures() {
     setJobId(nextJobId);
     setExtracting(true);
     setErrorMsg("");
-    setResult(null);
     try {
       const response = await request.post("/api/features/extract", {
         signal_uid: selectedSignalUid,
@@ -79,6 +83,7 @@ function ExtractFeatures() {
             从已预处理信号中提取特征。提取时必须选择 signal_uid 并填写 label；系统会根据正压/负压自动决定是否添加
             `_minus` 列后缀。
           </Typography.Paragraph>
+          <RestoredHint visible={resultRestored && Boolean(result)} />
 
           <Space wrap>
             <Select

@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Descriptions, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function OnlinePrediction() {
   const [models, setModels] = useState([]);
   const [signals, setSignals] = useState([]);
-  const [runId, setRunId] = useState("");
-  const [positiveUid, setPositiveUid] = useState("");
-  const [negativeUid, setNegativeUid] = useState("");
+  const [runId, setRunId] = usePersistedState("ml.predict.runId", "");
+  const [positiveUid, setPositiveUid] = usePersistedState("ml.predict.positiveUid", "");
+  const [negativeUid, setNegativeUid] = usePersistedState("ml.predict.negativeUid", "");
   const [predicting, setPredicting] = useState(false);
-  const [result, setResult] = useState(null);
+  const [result, setResult, resultRestored] = usePersistedState("ml.predict.result", null);
   const [errorMsg, setErrorMsg] = useState("");
   const [jobId, setJobId] = useState("");
   const progress = useJobProgress(jobId, predicting);
@@ -40,7 +42,7 @@ function OnlinePrediction() {
       ]);
       const modelList = modelsResp.data?.models || [];
       setModels(modelList);
-      if (modelList.length > 0) {
+      if (!runId && modelList.length > 0) {
         setRunId(modelList[0].run_id);
       }
       setSignals(signalsResp.data?.signals || []);
@@ -86,7 +88,6 @@ function OnlinePrediction() {
     setJobId(nextJobId);
     setPredicting(true);
     setErrorMsg("");
-    setResult(null);
     try {
       const response = await request.post("/api/ml/predict", {
         run_id: runId,
@@ -113,6 +114,7 @@ function OnlinePrediction() {
           <Typography.Paragraph>
             模型训练用的是正压特征与负压 `_minus` 特征拼接后的向量。预测时请选择同一个样本的一份正压文件和一份负压文件，系统会分别提特征再拼接后推理。
           </Typography.Paragraph>
+          <RestoredHint visible={resultRestored && Boolean(result)} />
           <Select
             style={{ width: 420 }}
             value={runId || undefined}

@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function buildSvgPath(values, width, height, padding = 20) {
   if (!values || values.length === 0) {
@@ -47,8 +49,11 @@ function PreprocessSignal() {
   const [running, setRunning] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [signals, setSignals] = useState([]);
-  const [selectedSignalUid, setSelectedSignalUid] = useState("");
-  const [result, setResult] = useState(null);
+  const [selectedSignalUid, setSelectedSignalUid] = usePersistedState(
+    "feature.preprocess.selectedSignalUid",
+    ""
+  );
+  const [result, setResult, resultRestored] = usePersistedState("feature.preprocess.result", null);
   const [errorMsg, setErrorMsg] = useState("");
 
   useEffect(() => {
@@ -81,7 +86,6 @@ function PreprocessSignal() {
     setJobId(nextJobId);
     setRunning(true);
     setErrorMsg("");
-    setResult(null);
     try {
       const response = await request.post("/api/preprocess/run", {
         signal_uid: selectedSignalUid,
@@ -135,6 +139,7 @@ function PreprocessSignal() {
             选择已上传的 signal_uid，执行基线处理、滤波与归一化。页面展示原始信号和预处理信号的 400
             点可视化曲线，并支持导出处理结果。
           </Typography.Paragraph>
+          <RestoredHint visible={resultRestored && Boolean(result)} />
           <Space wrap>
             <Select
               showSearch

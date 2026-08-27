@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Col, Descriptions, Row, Space, Typography } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function valueToY(value, min, max, chartHeight, padding) {
   const span = max - min || 1;
@@ -70,7 +72,7 @@ function BoxPlotCard({ title, stats }) {
 function FeatureVisualization() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const [data, setData] = useState(null);
+  const [data, setData, dataRestored] = usePersistedState("feature.viz.data", null);
   const busy = useBusyProgress(loading, "正在读取默认特征库并计算箱线图");
 
   const loadData = async () => {
@@ -89,7 +91,9 @@ function FeatureVisualization() {
   };
 
   useEffect(() => {
-    loadData();
+    if (!dataRestored) {
+      loadData();
+    }
   }, []);
 
   return (
@@ -99,6 +103,7 @@ function FeatureVisualization() {
           <Button onClick={loadData} loading={loading}>
             刷新默认特征库统计
           </Button>
+          <RestoredHint visible={dataRestored && Boolean(data) && !loading} />
           <JobProgressBar
             active={loading}
             percent={busy.percent}

@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Space, Typography, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ExportFeatures() {
-  const [summary, setSummary] = useState(null);
+  const [summary, setSummary, summaryRestored] = usePersistedState("feature.export.summary", null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -27,7 +29,9 @@ function ExportFeatures() {
   };
 
   useEffect(() => {
-    loadSummary();
+    if (!summaryRestored) {
+      loadSummary();
+    }
   }, []);
 
   const exportFeatures = async () => {
@@ -61,6 +65,7 @@ function ExportFeatures() {
           <Typography.Paragraph>
             当前导出的文件为 `backend/app/storage/features/extracted_features.csv`。请先在“特征提取”页面产生记录。
           </Typography.Paragraph>
+          <RestoredHint visible={summaryRestored && Boolean(summary)} />
           <Space>
             <Button onClick={loadSummary} loading={loading}>
               刷新汇总

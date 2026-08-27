@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   Button,
@@ -15,16 +15,25 @@ import {
 import { UploadOutlined } from "@ant-design/icons";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function UploadSignal() {
   const [form] = Form.useForm();
   const [uploading, setUploading] = useState(false);
-  const [result, setResult] = useState(null);
+  const [result, setResult, resultRestored] = usePersistedState("feature.upload.result", null);
+  const [draft, setDraft] = usePersistedState("feature.upload.draft", {});
   const [errorMsg, setErrorMsg] = useState("");
   const [jobId, setJobId] = useState("");
   const [uploadPercent, setUploadPercent] = useState(0);
   const progress = useJobProgress(jobId, uploading);
+
+  useEffect(() => {
+    if (draft && Object.keys(draft).length > 0) {
+      form.setFieldsValue(draft);
+    }
+  }, [form, draft]);
 
   const handleSubmit = async (values) => {
     const fileObj = values.file?.[0]?.originFileObj;
@@ -46,7 +55,6 @@ function UploadSignal() {
 
     setUploading(true);
     setErrorMsg("");
-    setResult(null);
 
     try {
       const response = await request.post("/api/signal/upload", formData, {
@@ -58,6 +66,11 @@ function UploadSignal() {
         }
       });
       setResult(response.data);
+      setDraft({
+        sample_name: values.sample_name,
+        sample_index: values.sample_index,
+        pressure_type: values.pressure_type
+      });
       message.success("上传成功");
     } catch (error) {
       const backendMessage =
@@ -78,6 +91,7 @@ function UploadSignal() {
             样本名_序号_压力类型，表示某个样本在正压或负压条件下的一份信号文件。同一个
             sample_uid 可以同时拥有正压文件和负压文件。
           </Typography.Paragraph>
+          <RestoredHint visible={resultRestored && Boolean(result)} />
 
           <Form form={form} layout="vertical" onFinish={handleSubmit}>
             <Form.Item

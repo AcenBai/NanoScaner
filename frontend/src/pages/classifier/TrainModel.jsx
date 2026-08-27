@@ -2,12 +2,24 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Form, InputNumber, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
+
+const TRAIN_DEFAULTS = {
+  n_splits: 10,
+  iterations: 2000,
+  learning_rate: 0.05,
+  depth: 8,
+  l2_leaf_reg: 1,
+  random_seed: 2018
+};
 
 function TrainModel() {
   const [form] = Form.useForm();
   const [training, setTraining] = useState(false);
-  const [result, setResult] = useState(null);
+  const [result, setResult, resultRestored] = usePersistedState("ml.train.result", null);
+  const [trainDraft, setTrainDraft] = usePersistedState("ml.train.draft", TRAIN_DEFAULTS);
   const [models, setModels] = useState([]);
   const [datasetSummary, setDatasetSummary] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
@@ -26,14 +38,7 @@ function TrainModel() {
   };
 
   useEffect(() => {
-    form.setFieldsValue({
-      n_splits: 10,
-      iterations: 2000,
-      learning_rate: 0.05,
-      depth: 8,
-      l2_leaf_reg: 1,
-      random_seed: 2018
-    });
+    form.setFieldsValue({ ...TRAIN_DEFAULTS, ...(trainDraft || {}) });
     request
       .get("/api/ml/dataset-summary")
       .then((response) => setDatasetSummary(response.data))
@@ -46,10 +51,10 @@ function TrainModel() {
     setJobId(nextJobId);
     setTraining(true);
     setErrorMsg("");
-    setResult(null);
     try {
       const response = await request.post("/api/ml/train", { ...values, job_id: nextJobId });
       setResult(response.data);
+      setTrainDraft(values);
       message.success("训练完成");
       loadModels();
     } catch (error) {
@@ -67,6 +72,7 @@ function TrainModel() {
       <Card title="模型训练">
         <Space direction="vertical" style={{ width: "100%" }}>
           <Typography.Paragraph>训练源固定为默认特征库 `df_feature_default.csv`。</Typography.Paragraph>
+          <RestoredHint visible={resultRestored && Boolean(result)} />
           <Form form={form} layout="vertical" onFinish={onTrain}>
             <Form.Item label="negative_label（可选）" name="negative_label">
               <Select

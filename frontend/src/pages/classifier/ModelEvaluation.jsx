@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Alert, Card, Col, Descriptions, Row, Select, Space, Typography } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ModelEvaluation() {
   const [models, setModels] = useState([]);
-  const [runId, setRunId] = useState("");
-  const [evaluation, setEvaluation] = useState(null);
+  const [runId, setRunId] = usePersistedState("ml.eval.runId", "");
+  const [evaluation, setEvaluation, evaluationRestored] = usePersistedState("ml.eval.result", null);
   const [errorMsg, setErrorMsg] = useState("");
   const [loadingEval, setLoadingEval] = useState(false);
   const busy = useBusyProgress(loadingEval, "正在加载评估结果与图表");
@@ -33,6 +35,7 @@ function ModelEvaluation() {
 
   useEffect(() => {
     if (!runId) return;
+    if (evaluation?.run_id === runId) return;
     const loadEvaluation = async () => {
       setErrorMsg("");
       setLoadingEval(true);
@@ -70,6 +73,7 @@ function ModelEvaluation() {
               label: `${item.run_id} (${item.created_at || "unknown"})`
             }))}
           />
+          <RestoredHint visible={evaluationRestored && Boolean(evaluation)} />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
           <JobProgressBar
             active={loadingEval}

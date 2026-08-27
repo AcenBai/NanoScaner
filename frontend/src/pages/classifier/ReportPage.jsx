@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Select, Space, message } from "antd";
 import request from "../../api/request";
 import JobProgressBar from "../../components/JobProgressBar";
+import RestoredHint from "../../components/RestoredHint";
 import { useBusyProgress } from "../../hooks/useJobProgress";
+import { usePersistedState } from "../../hooks/usePersistedState";
 
 function ReportPage() {
   const [models, setModels] = useState([]);
-  const [runId, setRunId] = useState("");
-  const [reportData, setReportData] = useState(null);
+  const [runId, setRunId] = usePersistedState("ml.report.runId", "");
+  const [reportData, setReportData, reportRestored] = usePersistedState("ml.report.result", null);
   const [errorMsg, setErrorMsg] = useState("");
   const [exporting, setExporting] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
@@ -37,6 +39,7 @@ function ReportPage() {
 
   useEffect(() => {
     if (!runId) return;
+    if (reportData?.run_id === runId) return;
     const loadReport = async () => {
       setLoadingReport(true);
       try {
@@ -99,6 +102,7 @@ function ReportPage() {
           <Button type="primary" onClick={exportBundle} loading={exporting}>
             导出报告 ZIP
           </Button>
+          <RestoredHint visible={reportRestored && Boolean(reportData)} />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
           <JobProgressBar
             active={loadingReport || exporting}

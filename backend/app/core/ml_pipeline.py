@@ -13,7 +13,11 @@ from catboost import CatBoostClassifier
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, roc_auc_score, roc_curve
 from sklearn.model_selection import GroupKFold
 
-from .feature_extraction import DEFAULT_FEATURE_LIBRARY, build_inference_feature_row_from_signal
+from .feature_extraction import (
+    DEFAULT_FEATURE_LIBRARY,
+    build_inference_feature_row_from_signal,
+    build_paired_inference_feature_row,
+)
 from .pathsafety import validate_token
 from .progress import update_job
 from .report_generator import generate_report_artifacts
@@ -512,9 +516,18 @@ def _build_feature_vector(
     *,
     feature_payload: dict[str, Any] | None = None,
     signal_uid: str | None = None,
+    positive_signal_uid: str | None = None,
+    negative_signal_uid: str | None = None,
+    job_id: str | None = None,
 ) -> pd.DataFrame:
     row: dict[str, Any] = {}
-    if signal_uid:
+    if positive_signal_uid and negative_signal_uid:
+        row = build_paired_inference_feature_row(
+            positive_signal_uid,
+            negative_signal_uid,
+            job_id=job_id,
+        )
+    elif signal_uid:
         row = build_inference_feature_row_from_signal(signal_uid)
     if feature_payload:
         row.update(feature_payload)
@@ -527,36 +540,56 @@ def predict_with_trained_model(
     *,
     feature_payload: dict[str, Any] | None = None,
     signal_uid: str | None = None,
+    positive_signal_uid: str | None = None,
+    negative_signal_uid: str | None = None,
     job_id: str | None = None,
 ) -> dict[str, Any]:
     if not run_id:
         raise ValueError("run_id is required.")
-    if not feature_payload and not signal_uid:
-        raise ValueError("either feature_payload or signal_uid is required.")
+    has_pair = bool(positive_signal_uid) and bool(negative_signal_uid)
+    has_single = bool(signal_uid)
+    has_payload = bool(feature_payload)
+    if has_single and not has_pair:
+        raise ValueError("在线预测需要同时提供正压文件和负压文件，请选择 positive_signal_uid 与 negative_signal_uid。")
+    if not has_pair and not has_payload:
+        raise ValueError("请同时选择正压信号和负压信号，或提供完整特征 JSON。")
+    if bool(positive_signal_uid) != bool(negative_signal_uid):
+        raise ValueError("正压文件和负压文件必须成对提供，不能只选一个。")
 
-    update_job(job_id, 30, "读取模型元数据")
+    update_job(job_id, 22, "读取模型元数据")
     meta = get_model_meta(run_id)
     model = CatBoostClassifier()
-    update_job(job_id, 50, "加载 CatBoost 模型")
+    update_job(job_id, 30, "加载 CatBoost 模型")
     model.load_model(meta["model_path"])
     feature_columns = meta.get("feature_columns", [])
     if not feature_columns:
         raise ValueError("model metadata has no feature_columns.")
 
-    update_job(job_id, 70, "构建特征向量")
+    update_job(job_id, 36, "构建正负压拼接特征向量")
     x_pred = _build_feature_vector(
-        feature_columns=feature_columns, feature_payload=feature_payload, signal_uid=signal_uid
+        feature_columns=feature_columns,
+        feature_payload=feature_payload,
+        positive_signal_uid=positive_signal_uid,
+        negative_signal_uid=negative_signal_uid,
+        job_id=job_id,
     )
-    update_job(job_id, 88, "执行推理")
+    update_job(job_id, 90, "执行推理")
     probabilities = model.predict_proba(x_pred)[0]
     pred_idx = int(np.argmax(probabilities))
     int_to_label = {int(k): v for k, v in meta.get("int_to_label", {}).items()}
     pred_label = int_to_label.get(pred_idx, str(pred_idx))
+    sample_uid = ""
+    if positive_signal_uid:
+        from .signal_io import read_signal_metadata
+
+        sample_uid = read_signal_metadata(positive_signal_uid.strip()).get("sample_uid", "")
     return {
         "run_id": run_id,
         "pred_index": pred_idx,
         "pred_label": pred_label,
         "probabilities": [float(v) for v in probabilities],
-        "signal_uid": signal_uid or "",
+        "positive_signal_uid": positive_signal_uid or "",
+        "negative_signal_uid": negative_signal_uid or "",
+        "sample_uid": sample_uid,
         "status": "success",
     }

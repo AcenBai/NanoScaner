@@ -32,7 +32,8 @@ class TrainRequest(BaseModel):
 
 class PredictRequest(BaseModel):
     run_id: str
-    signal_uid: str | None = None
+    positive_signal_uid: str | None = None
+    negative_signal_uid: str | None = None
     feature_payload: dict[str, Any] | None = None
     job_id: str | None = None
 
@@ -92,7 +93,8 @@ def predict(request: PredictRequest) -> dict:
         update_job(job_id, 15, "加载模型")
         result = predict_with_trained_model(
             run_id=request.run_id.strip(),
-            signal_uid=request.signal_uid.strip() if request.signal_uid else None,
+            positive_signal_uid=request.positive_signal_uid.strip() if request.positive_signal_uid else None,
+            negative_signal_uid=request.negative_signal_uid.strip() if request.negative_signal_uid else None,
             feature_payload=request.feature_payload,
             job_id=job_id,
         )

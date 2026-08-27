@@ -362,6 +362,41 @@ def build_inference_feature_row_from_signal(signal_uid: str) -> dict[str, float]
     return row
 
 
+def build_paired_inference_feature_row(
+    positive_signal_uid: str,
+    negative_signal_uid: str,
+    *,
+    job_id: str | None = None,
+) -> dict[str, float]:
+    from .progress import update_job
+
+    pos_uid = positive_signal_uid.strip()
+    neg_uid = negative_signal_uid.strip()
+    if not pos_uid or not neg_uid:
+        raise ValueError("positive_signal_uid and negative_signal_uid are both required.")
+
+    pos_meta = read_signal_metadata(pos_uid)
+    neg_meta = read_signal_metadata(neg_uid)
+    if pos_meta.get("pressure_type") != "positive":
+        raise ValueError(f"{pos_uid} 不是正压信号，请选择 pressure_type=positive 的文件。")
+    if neg_meta.get("pressure_type") != "negative":
+        raise ValueError(f"{neg_uid} 不是负压信号，请选择 pressure_type=negative 的文件。")
+
+    pos_sample = (pos_meta.get("sample_uid") or "").strip()
+    neg_sample = (neg_meta.get("sample_uid") or "").strip()
+    if pos_sample and neg_sample and pos_sample != neg_sample:
+        raise ValueError(
+            f"正负压必须来自同一个 sample_uid，当前为正压 {pos_sample}、负压 {neg_sample}。"
+        )
+
+    update_job(job_id, 38, f"提取正压特征：{pos_uid}")
+    pos_row = build_inference_feature_row_from_signal(pos_uid)
+    update_job(job_id, 68, f"提取负压特征：{neg_uid}")
+    neg_row = build_inference_feature_row_from_signal(neg_uid)
+    update_job(job_id, 80, "拼接正负压特征向量")
+    return {**pos_row, **neg_row}
+
+
 def get_extracted_features_summary() -> dict[str, Any]:
     if not EXTRACTED_FEATURES_FILE.exists():
         return {"exists": False, "rows": 0, "path": str(EXTRACTED_FEATURES_FILE)}

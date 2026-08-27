@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Col, Descriptions, Row, Space, Spin, Typography } from "antd";
+import { Alert, Button, Card, Col, Descriptions, Row, Space, Typography } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { useBusyProgress } from "../../hooks/useJobProgress";
 
 function valueToY(value, min, max, chartHeight, padding) {
   const span = max - min || 1;
@@ -69,6 +71,7 @@ function FeatureVisualization() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [data, setData] = useState(null);
+  const busy = useBusyProgress(loading, "正在读取默认特征库并计算箱线图");
 
   const loadData = async () => {
     setLoading(true);
@@ -96,7 +99,12 @@ function FeatureVisualization() {
           <Button onClick={loadData} loading={loading}>
             刷新默认特征库统计
           </Button>
-          {loading && <Spin tip="正在加载统计..." />}
+          <JobProgressBar
+            active={loading}
+            percent={busy.percent}
+            message={busy.message}
+            title="可视化加载进度"
+          />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
           {data && (
             <>

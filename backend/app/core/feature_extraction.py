@@ -304,7 +304,9 @@ def list_processed_signals() -> list[dict[str, str]]:
     return items
 
 
-def extract_features_from_processed_signal(signal_uid: str, label: str) -> dict[str, Any]:
+def extract_features_from_processed_signal(signal_uid: str, label: str, job_id: str | None = None) -> dict[str, Any]:
+    from .progress import update_job
+
     normalized_uid = signal_uid.strip()
     normalized_label = label.strip()
     if not normalized_uid:
@@ -312,15 +314,20 @@ def extract_features_from_processed_signal(signal_uid: str, label: str) -> dict[
     if not normalized_label:
         raise ValueError("label is required.")
 
+    update_job(job_id, 12, "确认预处理文件")
     _ensure_processed_signal_exists(normalized_uid)
     metadata = read_signal_metadata(normalized_uid)
+    update_job(job_id, 28, "读取原始信号")
     raw_signal = _load_raw_signal_from_metadata(normalized_uid, metadata)
+    update_job(job_id, 48, "构建特征序列")
     processed, corrected_sg, coeffs = _build_notebook_style_series(
         raw_signal,
         pressure_type=metadata.get("pressure_type", ""),
     )
+    update_job(job_id, 72, "计算时域/频域/小波特征")
     base_features = _extract_base_features(processed, corrected_sg, coeffs)
     feature_row = _build_feature_row(normalized_uid, metadata, normalized_label, base_features)
+    update_job(job_id, 90, "写入特征表")
     _append_row_to_csv(EXTRACTED_FEATURES_FILE, feature_row)
 
     return {

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, Descriptions, Input, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
 
 function ExtractFeatures() {
   const [signals, setSignals] = useState([]);
@@ -10,6 +12,8 @@ function ExtractFeatures() {
   const [label, setLabel] = useState("");
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [jobId, setJobId] = useState("");
+  const progress = useJobProgress(jobId, extracting);
 
   useEffect(() => {
     const fetchProcessedSignals = async () => {
@@ -44,13 +48,16 @@ function ExtractFeatures() {
       return;
     }
 
+    const nextJobId = createJobId();
+    setJobId(nextJobId);
     setExtracting(true);
     setErrorMsg("");
     setResult(null);
     try {
       const response = await request.post("/api/features/extract", {
         signal_uid: selectedSignalUid,
-        label: label.trim()
+        label: label.trim(),
+        job_id: nextJobId
       });
       setResult(response.data);
       message.success("特征提取完成");
@@ -108,6 +115,13 @@ function ExtractFeatures() {
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
         </Space>
       </Card>
+
+      <JobProgressBar
+        active={extracting}
+        percent={progress.percent}
+        message={progress.message || "正在提取特征"}
+        title="特征提取进度"
+      />
 
       {result && (
         <Card title="提取结果">

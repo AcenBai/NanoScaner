@@ -11,6 +11,7 @@ from ..core.feature_extraction import (
     get_extracted_features_summary,
     list_processed_signals,
 )
+from ..core.progress import finish_job, start_job
 
 router = APIRouter()
 
@@ -18,6 +19,7 @@ router = APIRouter()
 class ExtractFeaturesRequest(BaseModel):
     signal_uid: str
     label: str
+    job_id: str | None = None
 
 
 @router.get("/processed-signals")
@@ -27,14 +29,20 @@ def get_processed_signals() -> dict:
 
 @router.post("/extract")
 def extract_features(request: ExtractFeaturesRequest) -> dict:
+    job_id = start_job(request.job_id, "开始特征提取")
     try:
-        return extract_features_from_processed_signal(
+        result = extract_features_from_processed_signal(
             signal_uid=request.signal_uid,
             label=request.label,
+            job_id=job_id,
         )
+        finish_job(job_id, "特征提取完成")
+        return result
     except ValueError as exc:
+        finish_job(job_id, str(exc), failed=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        finish_job(job_id, f"Feature extraction failed: {exc}", failed=True)
         raise HTTPException(status_code=500, detail=f"Feature extraction failed: {exc}") from exc
 
 

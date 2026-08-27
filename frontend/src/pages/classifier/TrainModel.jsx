@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Form, InputNumber, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
 
 function TrainModel() {
   const [form] = Form.useForm();
@@ -9,6 +11,8 @@ function TrainModel() {
   const [models, setModels] = useState([]);
   const [datasetSummary, setDatasetSummary] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [jobId, setJobId] = useState("");
+  const progress = useJobProgress(jobId, training);
 
   const loadModels = async () => {
     try {
@@ -38,11 +42,13 @@ function TrainModel() {
   }, []);
 
   const onTrain = async (values) => {
+    const nextJobId = createJobId();
+    setJobId(nextJobId);
     setTraining(true);
     setErrorMsg("");
     setResult(null);
     try {
-      const response = await request.post("/api/ml/train", values);
+      const response = await request.post("/api/ml/train", { ...values, job_id: nextJobId });
       setResult(response.data);
       message.success("训练完成");
       loadModels();
@@ -109,6 +115,13 @@ function TrainModel() {
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
         </Space>
       </Card>
+
+      <JobProgressBar
+        active={training}
+        percent={progress.percent}
+        message={progress.message || "正在训练模型，10 折 CatBoost 可能需要较长时间"}
+        title="训练进度"
+      />
 
       {result && (
         <Card title="训练结果">

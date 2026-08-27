@@ -13,6 +13,7 @@ from ..core.ml_pipeline import (
     predict_with_trained_model,
     train_binary_model,
 )
+from ..core.progress import finish_job, start_job, update_job
 
 router = APIRouter()
 
@@ -26,12 +27,14 @@ class TrainRequest(BaseModel):
     random_seed: int = Field(default=2018)
     negative_label: str | None = None
     positive_label: str | None = None
+    job_id: str | None = None
 
 
 class PredictRequest(BaseModel):
     run_id: str
     signal_uid: str | None = None
     feature_payload: dict[str, Any] | None = None
+    job_id: str | None = None
 
 
 @router.get("/dataset-summary")
@@ -44,11 +47,18 @@ def dataset_summary() -> dict:
 
 @router.post("/train")
 def train_model(request: TrainRequest) -> dict:
+    payload = request.model_dump()
+    job_id = start_job(payload.get("job_id"), "开始模型训练")
+    payload["job_id"] = job_id
     try:
-        return train_binary_model(request.model_dump())
+        result = train_binary_model(payload)
+        finish_job(job_id, "训练完成")
+        return result
     except ValueError as exc:
+        finish_job(job_id, str(exc), failed=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        finish_job(job_id, f"Train failed: {exc}", failed=True)
         raise HTTPException(status_code=500, detail=f"Train failed: {exc}") from exc
 
 
@@ -77,13 +87,20 @@ def model_evaluation(run_id: str | None = None) -> dict:
 
 @router.post("/predict")
 def predict(request: PredictRequest) -> dict:
+    job_id = start_job(request.job_id, "开始在线预测")
     try:
-        return predict_with_trained_model(
+        update_job(job_id, 15, "加载模型")
+        result = predict_with_trained_model(
             run_id=request.run_id.strip(),
             signal_uid=request.signal_uid.strip() if request.signal_uid else None,
             feature_payload=request.feature_payload,
+            job_id=job_id,
         )
+        finish_job(job_id, "预测完成")
+        return result
     except ValueError as exc:
+        finish_job(job_id, str(exc), failed=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        finish_job(job_id, f"Prediction failed: {exc}", failed=True)
         raise HTTPException(status_code=500, detail=f"Prediction failed: {exc}") from exc

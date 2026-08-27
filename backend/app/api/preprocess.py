@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from ..core.pathsafety import resolve_under
 from ..core.preprocessing import PROCESSED_DIR, preprocess_signal, sample_signal_points, save_processed_signal
+from ..core.progress import finish_job, start_job, update_job
 from ..core.signal_io import list_uploaded_signals, load_raw_signal_values
 
 router = APIRouter()
@@ -13,6 +14,7 @@ router = APIRouter()
 
 class PreprocessRequest(BaseModel):
     signal_uid: str
+    job_id: str | None = None
 
 
 @router.get("/signals")
@@ -26,14 +28,24 @@ def run_preprocess(request: PreprocessRequest) -> dict:
     if not signal_uid:
         raise HTTPException(status_code=400, detail="signal_uid is required.")
 
+    job_id = start_job(request.job_id, "开始预处理")
     try:
+        update_job(job_id, 5, "读取原始信号")
         raw_values, metadata = load_raw_signal_values(signal_uid)
-        preprocessing_result = preprocess_signal(raw_values)
+        update_job(job_id, 18, f"已读取 {len(raw_values)} 点，开始预处理")
+        preprocessing_result = preprocess_signal(
+            raw_values,
+            on_progress=lambda percent, message: update_job(job_id, percent, message),
+        )
         processed_values = preprocessing_result["processed"]
+        update_job(job_id, 94, "保存预处理结果")
         output_path = save_processed_signal(signal_uid, processed_values)
+        finish_job(job_id, "预处理完成")
     except ValueError as exc:
+        finish_job(job_id, str(exc), failed=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        finish_job(job_id, f"Preprocess failed: {exc}", failed=True)
         raise HTTPException(status_code=500, detail=f"Preprocess failed: {exc}") from exc
 
     raw_preview = sample_signal_points(raw_values, max_points=400)

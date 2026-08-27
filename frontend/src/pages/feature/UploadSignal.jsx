@@ -14,12 +14,17 @@ import {
 } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
 
 function UploadSignal() {
   const [form] = Form.useForm();
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [jobId, setJobId] = useState("");
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const progress = useJobProgress(jobId, uploading);
 
   const handleSubmit = async (values) => {
     const fileObj = values.file?.[0]?.originFileObj;
@@ -34,12 +39,24 @@ function UploadSignal() {
     formData.append("pressure_type", values.pressure_type);
     formData.append("file", fileObj);
 
+    const nextJobId = createJobId();
+    formData.append("job_id", nextJobId);
+    setJobId(nextJobId);
+    setUploadPercent(0);
+
     setUploading(true);
     setErrorMsg("");
     setResult(null);
 
     try {
-      const response = await request.post("/api/signal/upload", formData);
+      const response = await request.post("/api/signal/upload", formData, {
+        onUploadProgress: (event) => {
+          if (!event.total) {
+            return;
+          }
+          setUploadPercent(Math.round((event.loaded / event.total) * 35));
+        }
+      });
       setResult(response.data);
       message.success("上传成功");
     } catch (error) {
@@ -128,6 +145,13 @@ function UploadSignal() {
           )}
         </Space>
       </Card>
+
+      <JobProgressBar
+        active={uploading}
+        percent={Math.max(uploadPercent, progress.percent || 0)}
+        message={progress.message || "正在上传并解析信号文件"}
+        title="上传进度"
+      />
 
       {result && (
         <Card title="上传结果">

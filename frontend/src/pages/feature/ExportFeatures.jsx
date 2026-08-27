@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Space, Typography, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { useBusyProgress } from "../../hooks/useJobProgress";
 
 function ExportFeatures() {
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const busy = useBusyProgress(loading || exporting, exporting ? "正在导出特征 CSV" : "正在读取特征汇总");
 
   const loadSummary = async () => {
     setLoading(true);
@@ -67,6 +70,12 @@ function ExportFeatures() {
             </Button>
           </Space>
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loading || exporting}
+            percent={busy.percent}
+            message={busy.message}
+            title="特征导出进度"
+          />
         </Space>
       </Card>
 

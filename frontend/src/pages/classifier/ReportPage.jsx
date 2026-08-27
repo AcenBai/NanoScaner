@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Select, Space, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { useBusyProgress } from "../../hooks/useJobProgress";
 
 function ReportPage() {
   const [models, setModels] = useState([]);
@@ -8,6 +10,11 @@ function ReportPage() {
   const [reportData, setReportData] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const busy = useBusyProgress(
+    loadingReport || exporting,
+    exporting ? "正在打包报告 ZIP" : "正在加载报告摘要"
+  );
 
   const loadModels = async () => {
     try {
@@ -31,6 +38,7 @@ function ReportPage() {
   useEffect(() => {
     if (!runId) return;
     const loadReport = async () => {
+      setLoadingReport(true);
       try {
         const response = await request.get("/api/report/latest", { params: { run_id: runId } });
         setReportData(response.data);
@@ -38,6 +46,8 @@ function ReportPage() {
         const backendMessage =
           error?.response?.data?.detail || error?.message || "读取报告失败";
         setErrorMsg(backendMessage);
+      } finally {
+        setLoadingReport(false);
       }
     };
     loadReport();
@@ -90,6 +100,12 @@ function ReportPage() {
             导出报告 ZIP
           </Button>
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loadingReport || exporting}
+            percent={busy.percent}
+            message={busy.message}
+            title="报告进度"
+          />
         </Space>
       </Card>
 

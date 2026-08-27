@@ -15,6 +15,7 @@ from sklearn.model_selection import GroupKFold
 
 from .feature_extraction import DEFAULT_FEATURE_LIBRARY, build_inference_feature_row_from_signal
 from .pathsafety import validate_token
+from .progress import update_job
 from .report_generator import generate_report_artifacts
 
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
@@ -353,8 +354,11 @@ def train_binary_model(config: dict[str, Any] | None = None) -> dict[str, Any]:
     n_splits = int(request_cfg.get("n_splits", DEFAULT_FOLDS))
     if n_splits < 2:
         raise ValueError("n_splits must be >= 2")
+    job_id = request_cfg.get("job_id")
 
+    update_job(job_id, 8, "读取默认特征库")
     df = _load_default_feature_dataset()
+    update_job(job_id, 16, "准备训练矩阵与分组")
     x, y, groups, label_to_int, feature_columns, label_config = _prepare_training_data(
         df,
         negative_label=request_cfg.get("negative_label"),
@@ -369,13 +373,16 @@ def train_binary_model(config: dict[str, Any] | None = None) -> dict[str, Any]:
     oof_pred = np.zeros(len(x), dtype=int)
     oof_prob = np.zeros((len(x), len(label_to_int)), dtype=float)
 
-    for train_idx, test_idx in gkf.split(x, y, groups=groups):
+    for fold_i, (train_idx, test_idx) in enumerate(gkf.split(x, y, groups=groups), start=1):
+        update_job(job_id, int(20 + 55 * (fold_i - 1) / n_splits), f"GroupKFold 训练 {fold_i}/{n_splits}")
         model = CatBoostClassifier(**cfg)
         model.fit(x.iloc[train_idx], y[train_idx])
         fold_pred = model.predict(x.iloc[test_idx]).reshape(-1)
         fold_proba = model.predict_proba(x.iloc[test_idx])
         oof_pred[test_idx] = fold_pred.astype(int)
         oof_prob[test_idx] = fold_proba
+
+    update_job(job_id, 78, "汇总交叉验证指标")
 
     int_to_label = {v: k for k, v in label_to_int.items()}
     label_names = [int_to_label[idx] for idx in sorted(int_to_label.keys())]
@@ -387,6 +394,7 @@ def train_binary_model(config: dict[str, Any] | None = None) -> dict[str, Any]:
         label_names=label_names,
     )
 
+    update_job(job_id, 86, "训练最终 CatBoost 模型")
     final_model = CatBoostClassifier(**cfg)
     final_model.fit(x, y)
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:6]
@@ -402,6 +410,7 @@ def train_binary_model(config: dict[str, Any] | None = None) -> dict[str, Any]:
 
     run_report_dir = REPORTS_DIR / run_id
     run_report_dir.mkdir(parents=True, exist_ok=True)
+    update_job(job_id, 93, "生成评估报告")
     metrics_payload = {
         "run_id": run_id,
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -518,22 +527,27 @@ def predict_with_trained_model(
     *,
     feature_payload: dict[str, Any] | None = None,
     signal_uid: str | None = None,
+    job_id: str | None = None,
 ) -> dict[str, Any]:
     if not run_id:
         raise ValueError("run_id is required.")
     if not feature_payload and not signal_uid:
         raise ValueError("either feature_payload or signal_uid is required.")
 
+    update_job(job_id, 30, "读取模型元数据")
     meta = get_model_meta(run_id)
     model = CatBoostClassifier()
+    update_job(job_id, 50, "加载 CatBoost 模型")
     model.load_model(meta["model_path"])
     feature_columns = meta.get("feature_columns", [])
     if not feature_columns:
         raise ValueError("model metadata has no feature_columns.")
 
+    update_job(job_id, 70, "构建特征向量")
     x_pred = _build_feature_vector(
         feature_columns=feature_columns, feature_payload=feature_payload, signal_uid=signal_uid
     )
+    update_job(job_id, 88, "执行推理")
     probabilities = model.predict_proba(x_pred)[0]
     pred_idx = int(np.argmax(probabilities))
     int_to_label = {int(k): v for k, v in meta.get("int_to_label", {}).items()}

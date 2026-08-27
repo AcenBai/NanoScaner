@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 import { Alert, Card, Col, Descriptions, Row, Select, Space, Typography } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { useBusyProgress } from "../../hooks/useJobProgress";
 
 function ModelEvaluation() {
   const [models, setModels] = useState([]);
   const [runId, setRunId] = useState("");
   const [evaluation, setEvaluation] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [loadingEval, setLoadingEval] = useState(false);
+  const busy = useBusyProgress(loadingEval, "正在加载评估结果与图表");
 
   const loadModels = async () => {
     try {
@@ -31,6 +35,7 @@ function ModelEvaluation() {
     if (!runId) return;
     const loadEvaluation = async () => {
       setErrorMsg("");
+      setLoadingEval(true);
       try {
         const response = await request.get("/api/ml/evaluation", {
           params: { run_id: runId }
@@ -40,6 +45,8 @@ function ModelEvaluation() {
         const backendMessage =
           error?.response?.data?.detail || error?.message || "读取评估结果失败";
         setErrorMsg(backendMessage);
+      } finally {
+        setLoadingEval(false);
       }
     };
     loadEvaluation();
@@ -64,6 +71,12 @@ function ModelEvaluation() {
             }))}
           />
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
+          <JobProgressBar
+            active={loadingEval}
+            percent={busy.percent}
+            message={busy.message}
+            title="评估加载进度"
+          />
         </Space>
       </Card>
 

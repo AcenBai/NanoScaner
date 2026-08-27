@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Descriptions, Input, Select, Space, Typography, message } from "antd";
 import request from "../../api/request";
+import JobProgressBar from "../../components/JobProgressBar";
+import { createJobId, useJobProgress } from "../../hooks/useJobProgress";
 
 const EXAMPLE_JSON = `{
   "peak_count": 1000000,
@@ -16,6 +18,8 @@ function OnlinePrediction() {
   const [predicting, setPredicting] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [jobId, setJobId] = useState("");
+  const progress = useJobProgress(jobId, predicting);
 
   const loadInitialData = async () => {
     try {
@@ -60,6 +64,8 @@ function OnlinePrediction() {
       return;
     }
 
+    const nextJobId = createJobId();
+    setJobId(nextJobId);
     setPredicting(true);
     setErrorMsg("");
     setResult(null);
@@ -67,7 +73,8 @@ function OnlinePrediction() {
       const response = await request.post("/api/ml/predict", {
         run_id: runId,
         signal_uid: signalUid || null,
-        feature_payload: parsedFeaturePayload
+        feature_payload: parsedFeaturePayload,
+        job_id: nextJobId
       });
       setResult(response.data);
       message.success("预测完成");
@@ -121,6 +128,13 @@ function OnlinePrediction() {
           {errorMsg && <Alert type="error" showIcon message={errorMsg} />}
         </Space>
       </Card>
+
+      <JobProgressBar
+        active={predicting}
+        percent={progress.percent}
+        message={progress.message || "正在预测"}
+        title="预测进度"
+      />
 
       {result && (
         <Card title="预测结果">

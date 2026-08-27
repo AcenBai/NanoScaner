@@ -90,5 +90,21 @@ class PathSafetyTests(unittest.TestCase):
             self.assertEqual(inside.parent, base.resolve())
 
 
+class ProgressStoreTests(unittest.TestCase):
+    def test_progress_updates_and_finishes(self) -> None:
+        from backend.app.core.progress import finish_job, get_job, start_job, update_job
+
+        job_id = "job-progress-demo"
+        start_job(job_id, "start")
+        update_job(job_id, 40, "halfway")
+        snapshot = get_job(job_id)
+        self.assertEqual(snapshot["percent"], 40)
+        self.assertEqual(snapshot["message"], "halfway")
+        finish_job(job_id, "done")
+        done = get_job(job_id)
+        self.assertEqual(done["percent"], 100)
+        self.assertEqual(done["status"], "success")
+
+
 if __name__ == "__main__":
     unittest.main()
